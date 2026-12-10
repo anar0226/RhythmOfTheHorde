@@ -78,7 +78,7 @@ const DIGITS = [[19, 15, 58, 63], [83, 15, 40, 63], [127, 15, 54, 63], [185, 15,
 
 const FOLDERS = {
   Ground: ['Background2.png', 'Dirt', 'Tileable Groves'],
-  UI: ['Squat', 'Khans_Wrath', 'Star'],
+  UI: ['Squat', 'Khans_Wrath', 'Star', 'Heart_Full', 'Heart_Empty'],
   effects: ['Sword_Trail'],
   projectiles: ['Rhythm_note_type_1'],
   pixel: ['Background_Day.jpg', 'Background_Night.jpg', 'Rider_PA_Sheet', 'Khan_PA_Sheet', 'Enemy_PA_Sheet', 'Ger', 'Emeel', 'Ovoo', 'Number', 'Spears', 'Shield 1', 'Shield 2', 'Shield Broken', 'Spark', 'Stars',
@@ -87,7 +87,7 @@ const FOLDERS = {
 const folderOf = Object.fromEntries(Object.entries(FOLDERS).flatMap(([dir, names]) => names.map(n => [n, dir])));
 const assetPath = name => `assets/${folderOf[name] ? `${folderOf[name]}/` : ''}${name}${/\.\w+$/.test(name) ? '' : '.png'}`;
 const IMG = {};
-const files = new Set([...Object.values(S), ...Object.values(E).flatMap(v => (Array.isArray(v[0]) ? v : [v]))].map(s => s[0]).concat('Rider_PA_Sheet', 'Khan_PA_Sheet', 'Background_Day.jpg', 'Background_Night.jpg', 'Background2.png', 'Dirt', 'Tileable Groves', 'Ger', 'Emeel', 'Ovoo', 'Number'));
+const files = new Set([...Object.values(S), ...Object.values(E).flatMap(v => (Array.isArray(v[0]) ? v : [v]))].map(s => s[0]).concat('Rider_PA_Sheet', 'Khan_PA_Sheet', 'Background_Day.jpg', 'Background_Night.jpg', 'Background2.png', 'Dirt', 'Tileable Groves', 'Ger', 'Emeel', 'Ovoo', 'Number', 'Heart_Full', 'Heart_Empty'));
 const ac = new AudioContext();
 // Sound effects in assets/sfx and the volume each plays at.
 const CLIPS = { sword: 0.8, sword1: 0.8, sword2: 0.8, horsegalloping: 0.5, slash: 0.6, rock: 0.7, flesh: 1.5, gore: 0.6, ough: 0.7, grunt: 2.5, pain: 0.8, hurt: 0.9, splatter: 1, scream: 0.8, scream2: 0.8, scream3: 0.8, scream4: 0.8 };
@@ -440,7 +440,7 @@ function spr([name, sx, sy, sw, sh, k = 1], x, y, scale, { rot = 0, alpha = 1, a
 }
 
 function text(str, x, y, size, color = GOLD, align = 'left') {
-  ctx.font = `700 ${size}px Cinzel, Georgia, serif`;
+  ctx.font = `700 ${size}px "Pixelify Sans", sans-serif`;
   ctx.textAlign = align;
   ctx.fillStyle = color;
   ctx.shadowColor = 'rgba(0,0,0,.85)';
@@ -760,14 +760,23 @@ function drawHud(wrath, slowAmt, pulse) {
   text('x', 40, 204, 40);
   number(game.combo, 72, 164, 46);
   for (let i = 0; i < 4; i++) spr(game.combo >= TOP_COMBO ? S.starBlue : game.combo >= (i + 1) * 10 ? S.starGold : S.starEmpty, 58 + i * 46, 240, 0.27);
-  const life = Math.max(0, game.hp) / MAX_HP;
+  
+  
   text('HP', 40, 290, 18);
-  ctx.fillStyle = '#2b251e';
-  ctx.fillRect(84, 274, 330, 18);
-  ctx.fillStyle = life > 0.5 ? '#6fbf4a' : life > 0.25 ? GOLD : RED;
-  ctx.fillRect(84, 274, 330 * life, 18);
-  ctx.strokeStyle = 'rgba(232,194,122,.6)';
-  ctx.strokeRect(84, 274, 330, 18);
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+
+  for (let i = 0; i < MAX_HP; i++) {
+      const heart = i < game.hp
+          ? IMG.Heart_Full
+          : IMG.Heart_Empty;
+
+      ctx.drawImage(heart, 84 + i * 33, 262, 33, 33);
+  }
+
+  ctx.restore();
+  
   if (state === 'play' || state === 'ready') {
     cooldownIcon(S.trail, 70, 370, game.swingReadyAt - clock, swingCooldown(), game.slash > 0, 'SWING');
     cooldownIcon(S.squatIcon, 170, 370, game.squatReadyAt - clock, SQUAT_COOLDOWN, game.squatting, 'SQUAT');
@@ -824,7 +833,7 @@ function drawHud(wrath, slowAmt, pulse) {
 function drawLesson() {
   const bar = Math.floor(beat.of(game.t) / 4) + 1, lesson = level.lessons?.findLast(l => l.bar <= bar);
   if (!lesson) return;
-  ctx.font = '700 19px Cinzel, Georgia, serif';
+  ctx.font = '700 19px "Pixelify Sans", sans-serif';
   const lines = [];
   for (const word of (mode === 'cam' ? lesson.cam : lesson.keys).split(' ')) {
     const line = lines.length ? `${lines.at(-1)} ${word}` : word;
