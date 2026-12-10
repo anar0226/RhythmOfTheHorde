@@ -27,7 +27,7 @@ const TUTORIAL = {
     { bar: 15, title: 'SHIELDS', keys: 'Closer in, they hurl shields. Smash them the same way.', cam: 'Closer in, they hurl shields. Smash them the same way.' },
     { bar: 21, title: "KHAN'S WRATH", keys: 'Spears rain down in rapid succession, too fast to slash. Hold S to slow time, release when they pass.', cam: 'Spears rain down in rapid succession, too fast to slash. Squat and hold to slow time, stand up when they pass.' },
     { bar: 28, title: 'RIDE', keys: 'Now all together. Keep your combo going.', cam: 'Now all together. Keep your combo going.' },
-    { bar: 33, title: 'READY FOR BATTLE', keys: 'Tutorial complete. Pick a song from the menu with Esc.', cam: 'Tutorial complete. Pick a song from the menu with Esc.' },
+    { bar: 33, title: 'READY FOR BATTLE', keys: 'Tutorial complete. Wolf Totem awaits.', cam: 'Tutorial complete. Wolf Totem awaits.' },
   ],
 };
 

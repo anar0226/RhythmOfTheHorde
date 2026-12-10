@@ -11,7 +11,8 @@ const MODEL = new URL('vendor/mediapipe/pose_landmarker_lite.task', location.hre
 
 // GROUND puts the horses' hooves level with the bottom of the gers' doors
 const W = 1600, H = 900, FIELD = 735, GROUND = 805;
-const SLOW = 0.5, MAX_HP = 10, TOP_COMBO = 40;
+const SLOW = 0.5, TOP_COMBO = 40;
+let maxHp = 6; // set by the difficulty picked in the menu
 const HURT = 0.7, SLASH = 0.26, HITSTOP = 0.09;
 // A canvas filter that paints a sprite solid white, keeping its outline.
 const WHITE = 'brightness(0) invert(1)';
@@ -23,7 +24,7 @@ const ENEMY_SCALE = 1.05, MELEE_X = 720, RIDE = 210, DASH = 700, OFFSCREEN = W +
 const SWING_COOLDOWN = 0.35, SQUAT_COOLDOWN = 1.5, CAM_LAG = 0.3;
 // cells of Rider_PA_Sheet and Khan_PA_Sheet (tools/pixel_sheets.py)
 const CELL = { slash: [9, 10, 11, 12, 13, 14], hurt: [16, 17], fallen: 18 }, RIDER_SCALE = 1.2;
-// [sheet, cell w, cell h, gallop cells]; the Khan skin is behind a temporary debug button.
+// [sheet, cell w, cell h, gallop cells]; the Change Skin button swaps to the Khan.
 // Both gallop on frames 1-3; frames 4-5 swing the sword arm too much for riding.
 const SKINS = { rider: ['Rider_PA_Sheet', 370, 320, [0, 1, 2]], khan: ['Khan_PA_Sheet', 370, 325, [0, 1, 2]] };
 let skin = SKINS.rider;
@@ -77,7 +78,7 @@ const DIGITS = [[19, 15, 58, 63], [83, 15, 40, 63], [127, 15, 54, 63], [185, 15,
   [167, 90, 59, 68], [226, 90, 57, 68], [300, 90, 58, 68], [366, 90, 59, 68]];
 
 const FOLDERS = {
-  Ground: ['Background2.png', 'Dirt', 'Tileable Groves'],
+  Ground: ['Dirt', 'Tileable Groves'],
   UI: ['Squat', 'Khans_Wrath', 'Star'],
   effects: ['Sword_Trail'],
   projectiles: ['Rhythm_note_type_1'],
@@ -87,7 +88,7 @@ const FOLDERS = {
 const folderOf = Object.fromEntries(Object.entries(FOLDERS).flatMap(([dir, names]) => names.map(n => [n, dir])));
 const assetPath = name => `assets/${folderOf[name] ? `${folderOf[name]}/` : ''}${name}${/\.\w+$/.test(name) ? '' : '.png'}`;
 const IMG = {};
-const files = new Set([...Object.values(S), ...Object.values(E).flatMap(v => (Array.isArray(v[0]) ? v : [v]))].map(s => s[0]).concat('Rider_PA_Sheet', 'Khan_PA_Sheet', 'Background_Day.jpg', 'Background_Night.jpg', 'Background2.png', 'Dirt', 'Tileable Groves', 'Ger', 'Emeel', 'Ovoo', 'Number'));
+const files = new Set([...Object.values(S), ...Object.values(E).flatMap(v => (Array.isArray(v[0]) ? v : [v]))].map(s => s[0]).concat('Rider_PA_Sheet', 'Khan_PA_Sheet', 'Background_Day.jpg', 'Background_Night.jpg', 'Dirt', 'Tileable Groves', 'Ger', 'Emeel', 'Ovoo', 'Number'));
 const ac = new AudioContext();
 // Sound effects in assets/sfx and the volume each plays at.
 const CLIPS = { sword: 0.8, sword1: 0.8, sword2: 0.8, horsegalloping: 0.5, slash: 0.6, rock: 0.7, flesh: 1.5, gore: 0.6, ough: 0.7, grunt: 2.5, pain: 0.8, hurt: 0.9, splatter: 1, scream: 0.8, scream2: 0.8, scream3: 0.8, scream4: 0.8 };
@@ -106,11 +107,10 @@ try {
   say(e.message);
   throw e;
 }
-// Backgrounds to try out: the painting, the light the camp props are graded into, and a tint for the road.
+// Each level's background: the painting, the light the camp props are graded into, and a tint for the road.
 const SCENES = {
   steppe: { image: 'Background_Day.jpg', haze: [200, 222, 236], sun: [1, 1, 1], mist: 0 },
   night: { image: 'Background_Night.jpg', haze: [26, 34, 80], sun: [0.3, 0.36, 0.66], mist: 0.3, road: '#46569a' },
-  midday: { image: 'Background2.png', haze: [200, 222, 236], sun: [1, 1, 0.97], mist: 0.06 },
 };
 let scene = 'steppe';
 
@@ -189,9 +189,17 @@ async function load(id) {
       .then(data => ac.decodeAudioData(data))
     : Promise.resolve(drumLoop(next));
   const buffer = await songs[id];
-  [level, song, peaks, beat] = [next, buffer, outline(buffer), beatMap(next)];
+  [level, song, peaks, beat] = [{ ...next, next: NEXT[id] }, buffer, outline(buffer), beatMap(next)];
   game = newGame();
   setScene(next.scene);
+}
+
+// tutorial → Wolf Totem → Khar Khulz
+const NEXT = { tutorial: 'wolf', wolf: 'khar' };
+async function advance() {
+  state = 'loading';
+  await load(level.next);
+  state = 'ready';
 }
 
 const NOISE = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
@@ -265,8 +273,11 @@ function track(now, meta) {
 }
 
 let state = 'menu', mode = null, overAt = 0;
+// ?trailer plays the scripted trailer at the end of this file instead of the menu
+const TRAILER = new URLSearchParams(location.search).has('trailer');
+let reelStart = null;
 const newGame = (notes = buildChart(level)) => ({
-  t: 0, notes, raids: planRaids(notes), score: 0, combo: 0, best: 0, hp: MAX_HP, perfect: 0, good: 0, miss: 0,
+  t: 0, notes, raids: planRaids(notes), score: 0, combo: 0, best: 0, hp: maxHp, perfect: 0, good: 0, miss: 0,
   swings: 0, squatTime: 0, slow: level.pace, hurt: 0, slash: 0, shake: 0, flash: 0, fx: [],
   seen: 0, stop: 0, impact: 0, victim: null,
   squatting: false, squatFresh: true, swingReadyAt: 0, squatReadyAt: 0, corpses: [], kills: 0,
@@ -274,15 +285,19 @@ const newGame = (notes = buildChart(level)) => ({
 let game = newGame();
 const multiplier = combo => (combo >= TOP_COMBO ? 8 : 1 + Math.floor(combo / 10));
 
-function begin() {
+// at joins the song part way, as the trailer's cuts do: everything before it is over.
+function begin(at = 0) {
   game = newGame();
+  game.t = at;
+  for (const n of game.notes) if (n.t < at + 0.3) n.done = true;
+  for (const r of game.raids) if (r.strike.t < at + 0.3) r.slain = true;
   state = 'play';
   music?.disconnect();
   music = Object.assign(ac.createBufferSource(), { buffer: song });
   music.connect(musicGain);
   musicGain.gain.cancelScheduledValues(ac.currentTime);
   musicGain.gain.setValueAtTime(1, ac.currentTime);
-  music.start((heard = ac.currentTime));
+  music.start((heard = ac.currentTime), at);
   // the clip fades out after 4 s, so only its first 4 s are used
   gallop = Object.assign(clip('horsegalloping'), { loop: true, loopEnd: 4 });
 }
@@ -309,6 +324,7 @@ function end() {
 // Stretched with the level's pace, so a volley is still too quick to slash without squatting.
 const swingCooldown = () => SWING_COOLDOWN / level.pace;
 function slash(lag = 0) {
+  if (state === 'over' && clock - overAt > 2 && game.hp > 0 && level.next) return sfx.whoosh(), advance();
   if (state === 'ready' || (state === 'over' && clock - overAt > 2)) return sfx.whoosh(), begin();
   if (state !== 'play' || clock < game.swingReadyAt) return;
   game.swingReadyAt = clock + swingCooldown();
@@ -394,7 +410,15 @@ function miss(n) {
   if (!level.practice) damage();
 }
 
+// The trailer's rider never misses: he cuts each note on its beat and squats through Khan's Wrath.
+function autoplay() {
+  keySquat = game.notes.some(n => n.dense && !n.done && n.t - game.t < 1.2);
+  const next = game.notes.find(n => !n.done);
+  if (next && game.t >= next.t) (game.swingReadyAt = 0), slash();
+}
+
 function update(dt) {
+  if (TRAILER) autoplay();
   // A squat tried during the cooldown doesn't kick in when it ends: stand up and squat again.
   const wants = camSquat || keySquat, now = audioClock();
   if (!wants) game.squatFresh = true;
@@ -440,7 +464,7 @@ function spr([name, sx, sy, sw, sh, k = 1], x, y, scale, { rot = 0, alpha = 1, a
 }
 
 function text(str, x, y, size, color = GOLD, align = 'left') {
-  ctx.font = `700 ${size}px Cinzel, Georgia, serif`;
+  ctx.font = `700 ${size}px 'Pixelify Sans', monospace`;
   ctx.textAlign = align;
   ctx.fillStyle = color;
   ctx.shadowColor = 'rgba(0,0,0,.85)';
@@ -760,7 +784,7 @@ function drawHud(wrath, slowAmt, pulse) {
   text('x', 40, 204, 40);
   number(game.combo, 72, 164, 46);
   for (let i = 0; i < 4; i++) spr(game.combo >= TOP_COMBO ? S.starBlue : game.combo >= (i + 1) * 10 ? S.starGold : S.starEmpty, 58 + i * 46, 240, 0.27);
-  const life = Math.max(0, game.hp) / MAX_HP;
+  const life = Math.max(0, game.hp) / maxHp;
   text('HP', 40, 290, 18);
   ctx.fillStyle = '#2b251e';
   ctx.fillRect(84, 274, 330, 18);
@@ -824,7 +848,7 @@ function drawHud(wrath, slowAmt, pulse) {
 function drawLesson() {
   const bar = Math.floor(beat.of(game.t) / 4) + 1, lesson = level.lessons?.findLast(l => l.bar <= bar);
   if (!lesson) return;
-  ctx.font = '700 19px Cinzel, Georgia, serif';
+  ctx.font = "700 19px 'Pixelify Sans', monospace";
   const lines = [];
   for (const word of (mode === 'cam' ? lesson.cam : lesson.keys).split(' ')) {
     const line = lines.length ? `${lines.at(-1)} ${word}` : word;
@@ -902,7 +926,8 @@ function drawScreens() {
       text(k, 540, 300 + i * 44, 24, PALE);
       text(String(v), 1060, 300 + i * 44, 24, '#fff', 'right');
     });
-    if (clock - overAt > 2) text(`${mode === 'cam' ? 'Swing to ride again' : 'Press Space to ride again'} · Esc for levels`, W / 2, 636, 26, GOLD, 'center');
+    const again = won && level.next ? `ride on to ${LEVELS[level.next].title}` : 'ride again';
+    if (clock - overAt > 2) text(`${mode === 'cam' ? 'Swing' : 'Press Space'} to ${again} · Esc for levels`, W / 2, 636, 26, GOLD, 'center');
   }
 }
 
@@ -936,6 +961,32 @@ function draw() {
     ctx.drawImage(ctx.canvas, 0, 0);
     ctx.filter = 'none';
   }
+  if (reelStart !== null) drawReel(clock - reelStart);
+}
+
+// The trailer's fades to black and captions, timed in seconds from its start.
+const BLACK = [[0, 1], [1.2, 0], [11, 0], [11.6, 1], [12, 1], [12.6, 0], [24.4, 0], [25.2, 0.85]];
+const CAPTIONS = [
+  [0.5, 3.6, 'RIDE THE STEPPE', 76, 250],
+  [4.4, 8, 'SLASH TO THE BEAT', 76, 250],
+  [12.3, 14.8, 'THE KHAN RIDES AT NIGHT', 56, 250],
+  [16.4, 20.4, 'SQUAT TO BEND TIME', 68, 250],
+  [21, 24.3, 'BECOME LEGEND', 76, 250],
+  [25, 31, 'RHYTHM OF THE HORDE', 112, 430],
+  [25.8, 31, 'Slash to the beat · Squat to bend time', 34, 510],
+  [26.6, 31, 'Play with your webcam or keyboard', 26, 575],
+];
+function drawReel(t) {
+  const i = BLACK.findIndex(([at]) => at > t);
+  const dark = i < 0 ? BLACK.at(-1)[1] : i === 0 ? BLACK[0][1]
+    : BLACK[i - 1][1] + ((BLACK[i][1] - BLACK[i - 1][1]) * (t - BLACK[i - 1][0])) / (BLACK[i][0] - BLACK[i - 1][0]);
+  if (dark > 0) fill(`rgba(0,0,0,${dark})`);
+  for (const [from, to, str, size, y] of CAPTIONS) {
+    if (t < from || t > to) continue;
+    ctx.globalAlpha = Math.min(1, (t - from) / 0.35, (to - t) / 0.35);
+    text(str, W / 2, y, size, GOLD, 'center');
+  }
+  ctx.globalAlpha = 1;
 }
 
 let last = performance.now(), clock = 0, scroll = 0, dust = 0;
@@ -1011,23 +1062,7 @@ addEventListener('keyup', e => {
 });
 addEventListener('visibilitychange', () => (document.hidden ? ac.suspend() : ac.resume()));
 
-function setScene(name) {
-  scene = name;
-  for (const b of document.querySelectorAll('#scene button')) b.setAttribute('aria-pressed', b.dataset.scene === name);
-  try {
-    localStorage.setItem('scene', name);
-  } catch {}
-}
-for (const b of document.querySelectorAll('#scene button')) {
-  b.onmousedown = e => e.preventDefault();
-  b.onclick = () => setScene(b.dataset.scene);
-}
-try {
-  const saved = localStorage.getItem('scene');
-  if (SCENES[saved]) scene = saved;
-} catch {}
-setScene(scene);
-// temporary debug toggle for the Chinggis Khan skin
+const setScene = name => (scene = name);
 $('#skin').onmousedown = e => e.preventDefault();
 $('#skin').onclick = e => {
   skin = skin === SKINS.khan ? SKINS.rider : SKINS.khan;
@@ -1047,6 +1082,12 @@ function pick(id) {
   } catch {}
 }
 for (const b of document.querySelectorAll('#levels button')) b.onclick = () => pick(b.dataset.level);
+for (const b of document.querySelectorAll('#difficulty button')) {
+  b.onclick = () => {
+    maxHp = +b.dataset.hp;
+    for (const o of document.querySelectorAll('#difficulty button')) o.setAttribute('aria-pressed', o === b);
+  };
+}
 try {
   const saved = localStorage.getItem('level');
   if (LEVELS[saved] && tutored) chosen = saved;
@@ -1076,4 +1117,46 @@ async function go(m) {
 $('#keys').onclick = () => go('keys');
 $('#cam').onclick = () => go('cam');
 buttons.forEach(b => (b.disabled = false));
-say(`${tutored ? '' : 'New here? The tutorial is picked for you. '}Webcam: stand 2–3 m back so your knees are in view. Keyboard: Space slashes, hold S to squat.`);
+say('');
+
+// A 30 s trailer: Wolf Totem by day with the rider, then Khar Khulz by night with the Khan squatting
+// through Khan's Wrath, then the title. It plays itself while the canvas and the game's sound are
+// recorded, and the video downloads when it ends. Chrome writes it fragmented, with no length in its
+// header: run tools/faststart.py on it so every player can show its length and seek.
+const DAY = 154.6, NIGHT = 73;
+async function trailer() {
+  await load('khar');
+  await load('wolf');
+  if (ac.state !== 'running') {
+    say('Click anywhere to record the trailer.');
+    await new Promise(ok => addEventListener('pointerdown', ok, { once: true }));
+    await ac.resume();
+  }
+  $('#menu').hidden = $('#skin').hidden = true;
+  const sound = ac.createMediaStreamDestination();
+  master.connect(sound);
+  const type = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus'].find(t => MediaRecorder.isTypeSupported(t));
+  const rec = new MediaRecorder(new MediaStream([...$('canvas').captureStream(60).getTracks(), ...sound.stream.getTracks()]), { mimeType: type, videoBitsPerSecond: 16e6 });
+  const parts = [], until = s => new Promise(ok => setTimeout(ok, (reelStart + s - clock) * 1000));
+  rec.ondataavailable = e => parts.push(e.data);
+  rec.start();
+  reelStart = clock;
+  begin(DAY);
+  await until(11.6);
+  music.stop();
+  gallop.stop();
+  for (const r of game.raids) r.gallop?.stop();
+  await load('khar');
+  skin = SKINS.khan;
+  begin(NIGHT);
+  await until(25);
+  sfx.gong();
+  musicGain.gain.setTargetAtTime(0, ac.currentTime + 2.5, 0.6);
+  await until(30);
+  rec.stop();
+  await new Promise(ok => (rec.onstop = ok));
+  const file = `rhythm-of-the-horde-trailer.${type.startsWith('video/mp4') ? 'mp4' : 'webm'}`;
+  Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob(parts, { type })), download: file }).click();
+  say(`Trailer saved as ${file}.`);
+}
+if (TRAILER) trailer();
